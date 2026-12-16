@@ -1,7 +1,14 @@
-import type { ReactNode } from "react";
-import { Link, isRouteErrorResponse, useLocation } from "react-router";
-import { AlertTriangle, GraduationCap, Plus } from "lucide-react";
+import { Link } from "react-router";
+import { GraduationCap, Plus } from "lucide-react";
 import type { Route } from "./+types/instructor.analytics";
+import {
+  AnalyticsError,
+  Dash,
+  HeadlineNumbers,
+  PLATFORM_FEE_LABEL,
+  RangePicker,
+  finishedLabel,
+} from "~/components/analytics";
 import { EarningsChart } from "~/components/earnings-chart";
 import { Button } from "~/components/ui/button";
 import {
@@ -16,18 +23,11 @@ import { CourseStatus } from "~/db/schema";
 import { requireInstructorOrAdmin } from "~/lib/access.server";
 import {
   ANALYTICS_RANGES,
-  PLATFORM_FEE_RATE,
   parseAnalyticsRange,
-  type AnalyticsRange,
   type ChartPeriod,
 } from "~/lib/analytics";
-import { cn, formatMoney } from "~/lib/utils";
-import {
-  getAnalyticsOverview,
-  type ProgressSummary,
-} from "~/services/analyticsService";
-
-const ALL_TIME = ANALYTICS_RANGES.all.label;
+import { formatMoney } from "~/lib/utils";
+import { getAnalyticsOverview } from "~/services/analyticsService";
 
 const PERIOD_DESCRIPTIONS: Record<ChartPeriod, string> = {
   day: "By day",
@@ -51,70 +51,6 @@ export async function loader({ request }: Route.LoaderArgs) {
   return { range, ...getAnalyticsOverview(userId, range, new Date()) };
 }
 
-function RangePicker({ selected }: { selected: AnalyticsRange }) {
-  return (
-    <nav
-      aria-label="Time range"
-      className="inline-flex rounded-lg bg-muted p-1 text-sm font-medium"
-    >
-      {(Object.keys(ANALYTICS_RANGES) as AnalyticsRange[]).map((range) => (
-        <Link
-          key={range}
-          to={`?range=${range}`}
-          preventScrollReset
-          aria-current={range === selected ? "true" : undefined}
-          className={cn(
-            "rounded-md px-3 py-1.5 transition-colors",
-            range === selected
-              ? "bg-background text-foreground shadow-sm"
-              : "text-muted-foreground hover:text-foreground"
-          )}
-        >
-          {ANALYTICS_RANGES[range].label}
-        </Link>
-      ))}
-    </nav>
-  );
-}
-
-/** One headline number, with a note on the dates it covers. */
-function Stat({
-  label,
-  period,
-  value,
-  detail,
-}: {
-  label: string;
-  period: string;
-  value: ReactNode;
-  detail?: ReactNode;
-}) {
-  return (
-    <Card>
-      <CardContent>
-        <h2 className="text-sm font-medium text-muted-foreground">{label}</h2>
-        <p className="mt-1 text-3xl font-bold tabular-nums">{value}</p>
-        {detail && <p className="mt-1 text-sm">{detail}</p>}
-        <p className="mt-1 text-xs text-muted-foreground">{period}</p>
-      </CardContent>
-    </Card>
-  );
-}
-
-/** Stands in for a number that has nothing to measure, where 0 would mislead. */
-function Dash({ meaning }: { meaning: string }) {
-  return (
-    <span className="text-muted-foreground">
-      <span aria-hidden="true">—</span>
-      <span className="sr-only">{meaning}</span>
-    </span>
-  );
-}
-
-function finishedLabel({ finished, enrolled }: ProgressSummary) {
-  return `${finished} of ${enrolled} finished`;
-}
-
 export default function InstructorAnalytics({
   loaderData,
 }: Route.ComponentProps) {
@@ -128,8 +64,7 @@ export default function InstructorAnalytics({
     courses,
     chart,
   } = loaderData;
-  const { period, days, label } = ANALYTICS_RANGES[range];
-  const feeLabel = `Platform fee (${PLATFORM_FEE_RATE * 100}%)`;
+  const { period } = ANALYTICS_RANGES[range];
 
   return (
     <div className="mx-auto max-w-7xl p-6 lg:p-8">
@@ -167,63 +102,14 @@ export default function InstructorAnalytics({
         </div>
       ) : (
         <div className="space-y-6">
-          <Card>
-            <CardContent>
-              <h2 className="text-sm font-medium text-muted-foreground">
-                Your earnings
-              </h2>
-              <p className="mt-1 text-4xl font-bold tabular-nums">
-                {formatMoney(totals.earnings)}
-              </p>
-              <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-2 text-sm">
-                <div className="flex gap-2">
-                  <dt className="text-muted-foreground">Gross sales</dt>
-                  <dd className="font-medium tabular-nums">
-                    {formatMoney(totals.gross)}
-                  </dd>
-                </div>
-                <div className="flex gap-2">
-                  <dt className="text-muted-foreground">{feeLabel}</dt>
-                  <dd className="font-medium tabular-nums">
-                    {formatMoney(totals.fee)}
-                  </dd>
-                </div>
-              </dl>
-            </CardContent>
-          </Card>
-
-          <div className="grid gap-6 sm:grid-cols-3">
-            <Stat
-              label="Average progress"
-              period={ALL_TIME}
-              value={
-                progress ? (
-                  `${progress.average}%`
-                ) : (
-                  <Dash meaning="No progress yet" />
-                )
-              }
-              detail={progress && finishedLabel(progress)}
-            />
-            <Stat
-              label="New enrollments"
-              period={days === null ? ALL_TIME : `Last ${label}`}
-              value={newEnrollments}
-            />
-            <Stat
-              label="Unanswered questions"
-              period={ALL_TIME}
-              value={unansweredQuestions}
-              detail={
-                <Link
-                  to="/instructor/questions"
-                  className="font-medium underline underline-offset-4 hover:no-underline"
-                >
-                  View questions
-                </Link>
-              }
-            />
-          </div>
+          <HeadlineNumbers
+            range={range}
+            earningsLabel="Your earnings"
+            totals={totals}
+            progress={progress}
+            newEnrollments={newEnrollments}
+            unansweredQuestions={unansweredQuestions}
+          />
 
           <Card>
             <CardHeader>
@@ -282,7 +168,7 @@ export default function InstructorAnalytics({
                         scope="col"
                         className="px-4 py-3 text-right font-medium"
                       >
-                        {feeLabel}
+                        {PLATFORM_FEE_LABEL}
                       </th>
                       <th
                         scope="col"
@@ -302,7 +188,12 @@ export default function InstructorAnalytics({
                           scope="row"
                           className="py-3 pr-4 text-left font-medium"
                         >
-                          {course.title}{" "}
+                          <Link
+                            to={`/instructor/${course.courseId}/analytics?range=${range}`}
+                            className="underline underline-offset-4 hover:no-underline"
+                          >
+                            {course.title}
+                          </Link>{" "}
                           {course.status !== CourseStatus.Published && (
                             <span className="ml-1 rounded-full bg-muted px-2 py-0.5 text-xs capitalize text-muted-foreground">
                               {course.status}
@@ -375,46 +266,5 @@ export function HydrateFallback() {
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
-  const { pathname, search } = useLocation();
-  let title = "Something went wrong";
-  let message = "An unexpected error occurred while loading your analytics.";
-  let signedOut = false;
-
-  if (isRouteErrorResponse(error)) {
-    if (error.status === 401) {
-      title = "Sign in required";
-      message = "Sign in to see your analytics.";
-      signedOut = true;
-    } else if (error.status === 403) {
-      title = "Access denied";
-      message =
-        typeof error.data === "string"
-          ? error.data
-          : "You don't have access to this page.";
-    } else {
-      title = `Error ${error.status}`;
-      message = typeof error.data === "string" ? error.data : error.statusText;
-    }
-  }
-
-  return (
-    <div className="flex min-h-[50vh] items-center justify-center p-6">
-      <div className="text-center">
-        <AlertTriangle className="mx-auto mb-4 size-12 text-muted-foreground" />
-        <h1 className="mb-2 text-2xl font-bold">{title}</h1>
-        <p className="mb-6 text-muted-foreground">{message}</p>
-        <Button asChild>
-          {signedOut ? (
-            <Link
-              to={`/login?redirectTo=${encodeURIComponent(pathname + search)}`}
-            >
-              Sign in
-            </Link>
-          ) : (
-            <Link to="/courses">Browse Courses</Link>
-          )}
-        </Button>
-      </div>
-    </div>
-  );
+  return <AnalyticsError error={error} />;
 }

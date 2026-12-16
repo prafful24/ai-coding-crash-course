@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { eq } from "drizzle-orm";
 import { createTestDb, seedBaseData } from "~/test/setup";
 import * as schema from "~/db/schema";
 import type { AnalyticsRange } from "~/lib/analytics";
@@ -13,7 +14,7 @@ vi.mock("~/db", () => ({
 }));
 
 // Import after mock so the module picks up our test db
-import { getAnalyticsOverview } from "./analyticsService";
+import { getAnalyticsOverview, getCourseAnalytics } from "./analyticsService";
 import { createComment } from "./commentService";
 import { redeemCoupon } from "./couponService";
 import { rateCourse } from "./courseRatingService";
@@ -666,6 +667,226 @@ describe("analyticsService", () => {
 
       expect(before).toMatchObject({ ownsCourses: false, courses: [] });
       expect(after).toMatchObject({ ownsCourses: true, courses: [] });
+    });
+  });
+
+  describe("one course", () => {
+    it("shows only that course's headline numbers, for the selected range", () => {
+      const lessons = addLessons(base.course.id, 2);
+      const second = createCourse("Second Course");
+      const [secondLesson] = addLessons(second.id, 1);
+      const before = "2026-06-15T23:59:59.999Z"; // just outside 30 days
+      sell(4999);
+      sell(10000, before);
+      sell(2501, undefined, second.id);
+      enroll(base.course.id);
+      enroll(base.course.id, createStudent("Earlier").id, before);
+      enroll(second.id);
+      complete(lessons);
+      createComment(base.user.id, lessons[0].id, null, "Why?");
+      createComment(base.user.id, secondLesson.id, null, "How?");
+      createComment(base.user.id, secondLesson.id, null, "When?");
+
+      expect(getCourseAnalytics(base.course, "30d", NOW)).toMatchObject({
+        totals: { gross: 4999, fee: 1000, earnings: 3999 },
+        progress: { average: 50, finished: 1, enrolled: 2 },
+        newEnrollments: 1,
+        unansweredQuestions: 1,
+      });
+      expect(getCourseAnalytics(base.course, "all", NOW)).toMatchObject({
+        totals: { gross: 14999, fee: 3000, earnings: 11999 },
+        progress: { average: 50, finished: 1, enrolled: 2 },
+        newEnrollments: 2,
+        unansweredQuestions: 1,
+      });
+    });
+
+    it("leaves out the instructor's own purchases and enrollment", () => {
+      const lessons = addLessons(base.course.id, 2);
+      sell(5000, undefined, base.course.id, base.instructor.id);
+      enroll(base.course.id, base.instructor.id);
+      complete(lessons, base.instructor.id);
+
+      expect(getCourseAnalytics(base.course, "30d", NOW)).toMatchObject({
+        totals: { gross: 0, fee: 0, earnings: 0 },
+        progress: null,
+        newEnrollments: 0,
+      });
+    });
+  });
+
+  describe("lesson drop-off", () => {
+    function dropOff() {
+      return getCourseAnalytics(base.course, "30d", NOW).dropOff;
+    }
+
+    it("shows how many enrolled students reached each lesson", () => {
+      const lessons = addLessons(base.course.id, 2);
+      for (const name of ["Second", "Third", "Fourth"]) {
+        enroll(base.course.id, createStudent(name).id);
+      }
+      enroll(base.course.id);
+      complete(lessons);
+
+      expect(dropOff()).toMatchObject([
+        {
+          title: "Module 1",
+          lessons: [
+            { title: "Lesson 1", reached: 1, percentage: 25 },
+            { title: "Lesson 2", reached: 1, percentage: 25 },
+          ],
+        },
+      ]);
+    });
+
+    /** How many students reached each lesson, in course order. */
+    function reached() {
+      return dropOff()?.flatMap((module) =>
+        module.lessons.map((lesson) => lesson.reached)
+      );
+    }
+
+    it("counts a skipped lesson as reached once a later one is completed", () => {
+      const first = addLessons(base.course.id, 2);
+      const second = addLessons(base.course.id, 2);
+      enroll(base.course.id);
+      const skipper = createStudent("Skipper");
+      enroll(base.course.id, skipper.id);
+      complete([first[0]]);
+      // Only the third of four lessons, in the next module.
+      complete([second[0]], skipper.id);
+
+      expect(reached()).toEqual([2, 1, 1, 0]);
+    });
+
+    it("orders lessons by module position, then lesson position", () => {
+      const last = addLessons(base.course.id, 2);
+      const first = addLessons(base.course.id, 2);
+      testDb
+        .update(schema.modules)
+        .set({ title: "Moved to the end", position: 9 })
+        .where(eq(schema.modules.id, last[0].moduleId))
+        .run();
+      testDb
+        .update(schema.lessons)
+        .set({ title: "Moved up", position: 0 })
+        .where(eq(schema.lessons.id, first[1].id))
+        .run();
+      enroll(base.course.id);
+      complete([first[0]]);
+
+      expect(dropOff()).toMatchObject([
+        {
+          title: "Module 2",
+          lessons: [
+            { title: "Moved up", reached: 1 },
+            { title: "Lesson 1", reached: 1 },
+          ],
+        },
+        {
+          title: "Moved to the end",
+          lessons: [
+            { title: "Lesson 1", reached: 0 },
+            { title: "Lesson 2", reached: 0 },
+          ],
+        },
+      ]);
+    });
+
+    it("only counts completed lessons of enrolled students, without the instructor", () => {
+      const lessons = addLessons(base.course.id, 2);
+      enroll(base.course.id);
+      enroll(base.course.id, base.instructor.id);
+      complete(lessons, base.instructor.id);
+      complete(lessons, createStudent("Visitor").id);
+      complete([lessons[0], lessons[0]]);
+      complete(
+        [lessons[1]],
+        base.user.id,
+        schema.LessonProgressStatus.InProgress
+      );
+
+      expect(reached()).toEqual([1, 0]);
+    });
+
+    /**
+     * Enrolls one student per entry, who completes that many lessons from the
+     * start of a five-lesson course.
+     */
+    function enrollStudentsStoppingAfter(completedCounts: number[]) {
+      const lessons = addLessons(base.course.id, 5);
+      completedCounts.forEach((count, i) => {
+        const student = createStudent(`Student${i}`);
+        enroll(base.course.id, student.id);
+        complete(lessons.slice(0, count), student.id);
+      });
+    }
+
+    function falls() {
+      return dropOff()?.flatMap((module) =>
+        module.lessons.map(({ fall, highlighted }) => ({ fall, highlighted }))
+      );
+    }
+
+    it("highlights the three largest falls, comparing the first lesson with everyone enrolled", () => {
+      // Reached: 8, 7, 4, 2 and 2 of 10 students.
+      enrollStudentsStoppingAfter([0, 0, 1, 2, 2, 2, 3, 3, 5, 5]);
+
+      expect(reached()).toEqual([8, 7, 4, 2, 2]);
+      expect(falls()).toEqual([
+        { fall: 2, highlighted: true },
+        { fall: 1, highlighted: false },
+        { fall: 3, highlighted: true },
+        { fall: 2, highlighted: true },
+        { fall: 0, highlighted: false },
+      ]);
+    });
+
+    it("gives ties to the earlier lesson", () => {
+      // One student stops before each lesson, so every fall is the same.
+      enrollStudentsStoppingAfter([0, 1, 2, 3, 4]);
+
+      expect(falls()).toEqual([
+        { fall: 1, highlighted: true },
+        { fall: 1, highlighted: true },
+        { fall: 1, highlighted: true },
+        { fall: 1, highlighted: false },
+        { fall: 1, highlighted: false },
+      ]);
+    });
+
+    it("never highlights a lesson without a fall", () => {
+      enrollStudentsStoppingAfter([5, 5, 3]);
+
+      expect(falls()).toEqual([
+        { fall: 0, highlighted: false },
+        { fall: 0, highlighted: false },
+        { fall: 0, highlighted: false },
+        { fall: 1, highlighted: true },
+        { fall: 0, highlighted: false },
+      ]);
+    });
+
+    it("has nothing to show for a course without students or without lessons", () => {
+      const empty = createCourse("No Lessons");
+      enroll(empty.id);
+      addLessons(base.course.id, 2);
+      enroll(base.course.id, base.instructor.id);
+
+      expect(getCourseAnalytics(empty, "30d", NOW).dropOff).toBeNull();
+      expect(dropOff()).toBeNull();
+    });
+
+    it("covers all time, whatever the range", () => {
+      const lessons = addLessons(base.course.id, 2);
+      enroll(base.course.id, base.user.id, "2024-01-01T09:00:00.000Z");
+      complete([lessons[0]]);
+
+      for (const range of ["30d", "90d", "all"] as const) {
+        expect(
+          getCourseAnalytics(base.course, range, NOW).dropOff
+        ).toMatchObject([{ lessons: [{ reached: 1 }, { reached: 0 }] }]);
+      }
     });
   });
 });
