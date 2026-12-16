@@ -56,6 +56,14 @@ describe("enrollmentService", () => {
       ).toThrowError("Course not found");
     });
 
+    it("throws when instructors enroll in their own course", () => {
+      expect(() =>
+        enrollUser(base.instructor.id, base.course.id, false, false)
+      ).toThrowError("Instructors cannot enroll in their own course");
+
+      expect(isUserEnrolled(base.instructor.id, base.course.id)).toBe(false);
+    });
+
     it("skips course existence check when skipValidation is true", () => {
       // skipValidation bypasses the course existence check at the service level,
       // but the DB foreign key constraint still prevents inserting invalid references.

@@ -247,6 +247,19 @@ describe("couponService", () => {
       expect(unchanged!.redeemedByUserId).toBeNull();
     });
 
+    it("rejects redemption by the course's instructor (coupon stays unconsumed)", () => {
+      const { team, purchase } = setupTeamAndPurchase();
+      const [coupon] = generateCoupons(team.id, base.course.id, purchase.id, 1);
+
+      const result = redeemCoupon(coupon.code, base.instructor.id, "US");
+
+      expect(result).toEqual({
+        ok: false,
+        error: "You can't enroll in your own course",
+      });
+      expect(getCouponByCode(coupon.code)!.redeemedByUserId).toBeNull();
+    });
+
     it("rejects redemption from a different country", () => {
       const { team, purchase } = setupTeamAndPurchase("US");
       const [coupon] = generateCoupons(team.id, base.course.id, purchase.id, 1);

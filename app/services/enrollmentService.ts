@@ -79,6 +79,10 @@ export function enrollUser(
     if (!course) {
       throw new Error("Course not found");
     }
+
+    if (course.instructorId === userId) {
+      throw new Error("Instructors cannot enroll in their own course");
+    }
   }
 
   const enrollment = db
