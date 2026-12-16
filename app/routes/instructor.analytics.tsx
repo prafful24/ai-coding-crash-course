@@ -1,4 +1,5 @@
-import { Link } from "react-router";
+import { useId } from "react";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { GraduationCap, Plus } from "lucide-react";
 import type { Route } from "./+types/instructor.analytics";
 import {
@@ -7,6 +8,7 @@ import {
   HeadlineNumbers,
   PLATFORM_FEE_LABEL,
   RangePicker,
+  earningsLabel,
   finishedLabel,
 } from "~/components/analytics";
 import { EarningsChart } from "~/components/earnings-chart";
@@ -18,6 +20,14 @@ import {
   CardHeader,
   CardTitle,
 } from "~/components/ui/card";
+import { Label } from "~/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import { Skeleton } from "~/components/ui/skeleton";
 import { CourseStatus } from "~/db/schema";
 import { requireInstructorOrAdmin } from "~/lib/access.server";
@@ -27,7 +37,10 @@ import {
   type ChartPeriod,
 } from "~/lib/analytics";
 import { formatMoney } from "~/lib/utils";
-import { getAnalyticsOverview } from "~/services/analyticsService";
+import {
+  getAnalyticsInstructors,
+  getAnalyticsOverview,
+} from "~/services/analyticsService";
 
 const PERIOD_DESCRIPTIONS: Record<ChartPeriod, string> = {
   day: "By day",
@@ -43,20 +56,81 @@ export function meta() {
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const { userId } = await requireInstructorOrAdmin(request);
-  const range = parseAnalyticsRange(
-    new URL(request.url).searchParams.get("range")
-  );
+  const { userId, isAdmin } = await requireInstructorOrAdmin(request);
+  const { searchParams } = new URL(request.url);
+  const range = parseAnalyticsRange(searchParams.get("range"));
 
-  return { range, ...getAnalyticsOverview(userId, range, new Date()) };
+  // Only admins can choose whose data to see. Unknown instructors get everyone.
+  const instructors = isAdmin ? getAnalyticsInstructors() : [];
+  const selected = instructors.find(
+    ({ id }) => String(id) === searchParams.get("instructor")
+  );
+  const instructorId = isAdmin ? (selected?.id ?? null) : userId;
+
+  return {
+    isAdmin,
+    instructors,
+    instructorId,
+    range,
+    ...getAnalyticsOverview(instructorId, range, new Date()),
+  };
+}
+
+const ALL_INSTRUCTORS = "all";
+
+function InstructorPicker({
+  instructors,
+  selected,
+}: {
+  instructors: { id: number; name: string }[];
+  selected: number | null;
+}) {
+  const [, setSearchParams] = useSearchParams();
+  const id = useId();
+
+  function handleChange(value: string) {
+    setSearchParams(
+      (params) => {
+        if (value === ALL_INSTRUCTORS) params.delete("instructor");
+        else params.set("instructor", value);
+        return params;
+      },
+      { preventScrollReset: true }
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      <Label htmlFor={id}>Instructor</Label>
+      <Select
+        value={selected === null ? ALL_INSTRUCTORS : String(selected)}
+        onValueChange={handleChange}
+      >
+        <SelectTrigger id={id} className="w-52">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ALL_INSTRUCTORS}>All instructors</SelectItem>
+          {instructors.map((instructor) => (
+            <SelectItem key={instructor.id} value={String(instructor.id)}>
+              {instructor.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
 }
 
 export default function InstructorAnalytics({
   loaderData,
 }: Route.ComponentProps) {
   const {
+    isAdmin,
+    instructors,
+    instructorId,
     range,
-    ownsCourses,
+    hasCourses,
     totals,
     progress,
     newEnrollments,
@@ -65,6 +139,8 @@ export default function InstructorAnalytics({
     chart,
   } = loaderData;
   const { period } = ANALYTICS_RANGES[range];
+  // Course pages keep the whole query, so that going back restores this view.
+  const { search } = useLocation();
 
   return (
     <div className="mx-auto max-w-7xl p-6 lg:p-8">
@@ -80,31 +156,47 @@ export default function InstructorAnalytics({
         <div>
           <h1 className="text-3xl font-bold">Analytics</h1>
           <p className="mt-1 text-muted-foreground">
-            See how your courses are doing
+            {isAdmin
+              ? "See how instructors' courses are doing"
+              : "See how your courses are doing"}
           </p>
         </div>
-        {ownsCourses && <RangePicker selected={range} />}
+        {hasCourses && (
+          <div className="flex flex-wrap items-center gap-4">
+            {isAdmin && (
+              <InstructorPicker
+                instructors={instructors}
+                selected={instructorId}
+              />
+            )}
+            <RangePicker selected={range} />
+          </div>
+        )}
       </div>
 
-      {!ownsCourses ? (
+      {!hasCourses ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <GraduationCap className="mb-4 size-12 text-muted-foreground/50" />
           <h2 className="text-lg font-medium">No courses yet</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Create your first course to start earning.
+            {isAdmin
+              ? "Analytics appear here once an instructor creates a course."
+              : "Create your first course to start earning."}
           </p>
-          <Button asChild className="mt-4">
-            <Link to="/instructor/new">
-              <Plus className="mr-2 size-4" />
-              Create Course
-            </Link>
-          </Button>
+          {!isAdmin && (
+            <Button asChild className="mt-4">
+              <Link to="/instructor/new">
+                <Plus className="mr-2 size-4" />
+                Create Course
+              </Link>
+            </Button>
+          )}
         </div>
       ) : (
         <div className="space-y-6">
           <HeadlineNumbers
             range={range}
-            earningsLabel="Your earnings"
+            earningsLabel={earningsLabel(isAdmin)}
             totals={totals}
             progress={progress}
             newEnrollments={newEnrollments}
@@ -174,7 +266,7 @@ export default function InstructorAnalytics({
                         scope="col"
                         className="py-3 pl-4 text-right font-medium"
                       >
-                        Your earnings
+                        {earningsLabel(isAdmin)}
                       </th>
                     </tr>
                   </thead>
@@ -189,7 +281,7 @@ export default function InstructorAnalytics({
                           className="py-3 pr-4 text-left font-medium"
                         >
                           <Link
-                            to={`/instructor/${course.courseId}/analytics?range=${range}`}
+                            to={`/instructor/${course.courseId}/analytics${search}`}
                             className="underline underline-offset-4 hover:no-underline"
                           >
                             {course.title}

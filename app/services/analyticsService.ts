@@ -9,6 +9,7 @@ import {
   lessons,
   modules,
   purchases,
+  users,
 } from "~/db/schema";
 import {
   ANALYTICS_RANGES,
@@ -19,7 +20,6 @@ import {
 } from "~/lib/analytics";
 import { getUnansweredQuestions } from "./commentService";
 import { getCourseRatingSummaries } from "./courseRatingService";
-import { getCoursesByInstructor } from "./courseService";
 import {
   getEnrollmentProgress,
   type EnrollmentProgress,
@@ -210,7 +210,7 @@ function getEarningsChart(
 }
 
 /** Sales since the start of the range, oldest first. */
-function getSales(scope: SQL, rangeStart: Date | null): Sale[] {
+function getSales(scope: SQL | undefined, rangeStart: Date | null): Sale[] {
   return db
     .select({
       courseId: purchases.courseId,
@@ -233,13 +233,16 @@ function getSales(scope: SQL, rangeStart: Date | null): Sale[] {
     .all();
 }
 
-/** Everyone enrolled in one instructor's courses, except the instructor. */
+/** Everyone enrolled in the given courses, except each course's instructor. */
 function getStudents(
-  courseIds: number[],
-  instructorId: number
+  scope: { courseId: number; instructorId: number }[]
 ): EnrollmentProgress[] {
-  return getEnrollmentProgress(courseIds).filter(
-    (student) => student.userId !== instructorId
+  const instructors = new Map(
+    scope.map(({ courseId, instructorId }) => [courseId, instructorId])
+  );
+
+  return getEnrollmentProgress([...instructors.keys()]).filter(
+    (student) => student.userId !== instructors.get(student.courseId)
   );
 }
 
@@ -261,15 +264,31 @@ function getHeadlineNumbers(
 }
 
 /**
- * Everything on the analytics overview for one instructor. `now` is passed in so
- * that date ranges can be tested.
+ * Everyone an admin can narrow the overview to: whoever owns a course, even if
+ * they are no longer an instructor.
+ */
+export function getAnalyticsInstructors() {
+  return db
+    .selectDistinct({ id: users.id, name: users.name })
+    .from(users)
+    .innerJoin(courses, eq(courses.instructorId, users.id))
+    .orderBy(users.name, users.id)
+    .all();
+}
+
+/**
+ * Everything on the analytics overview for one instructor, or for all of them
+ * combined when `instructorId` is null. `now` is passed in so that date ranges
+ * can be tested.
  */
 export function getAnalyticsOverview(
-  instructorId: number,
+  instructorId: number | null,
   range: AnalyticsRange,
   now: Date
 ) {
   const rangeStart = getRangeStart(range, now);
+  const inScope =
+    instructorId === null ? undefined : eq(courses.instructorId, instructorId);
 
   // Published courses always appear. Drafts and archived courses appear once
   // they have any activity, whatever the range, so past earnings don't vanish.
@@ -278,11 +297,12 @@ export function getAnalyticsOverview(
       courseId: courses.id,
       title: courses.title,
       status: courses.status,
+      instructorId: courses.instructorId,
     })
     .from(courses)
     .where(
       and(
-        eq(courses.instructorId, instructorId),
+        inScope,
         or(
           eq(courses.status, CourseStatus.Published),
           exists(
@@ -305,15 +325,23 @@ export function getAnalyticsOverview(
     .orderBy(courses.id)
     .all();
 
-  const sales = getSales(eq(courses.instructorId, instructorId), rangeStart);
+  const anyCourse = db
+    .select({ id: courses.id })
+    .from(courses)
+    .where(inScope)
+    .limit(1)
+    .get();
 
-  const courseIds = listedCourses.map((course) => course.courseId);
-  const ratings = getCourseRatingSummaries(courseIds);
-  const students = getStudents(courseIds, instructorId);
+  const sales = getSales(inScope, rangeStart);
+
+  const ratings = getCourseRatingSummaries(
+    listedCourses.map((course) => course.courseId)
+  );
+  const students = getStudents(listedCourses);
 
   return {
-    /** False only for someone with no courses at all, listed or not. */
-    ownsCourses: getCoursesByInstructor(instructorId).length > 0,
+    /** False only when there are no courses at all, listed or not. */
+    hasCourses: anyCourse !== undefined,
     ...getHeadlineNumbers(
       sales,
       students,
@@ -424,7 +452,9 @@ export function getCourseAnalytics(
   now: Date
 ) {
   const rangeStart = getRangeStart(range, now);
-  const students = getStudents([course.id], course.instructorId);
+  const students = getStudents([
+    { courseId: course.id, instructorId: course.instructorId },
+  ]);
   const questions = getUnansweredQuestions(course.instructorId).filter(
     (question) => question.courseSlug === course.slug
   );

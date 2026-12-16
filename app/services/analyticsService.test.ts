@@ -14,7 +14,11 @@ vi.mock("~/db", () => ({
 }));
 
 // Import after mock so the module picks up our test db
-import { getAnalyticsOverview, getCourseAnalytics } from "./analyticsService";
+import {
+  getAnalyticsInstructors,
+  getAnalyticsOverview,
+  getCourseAnalytics,
+} from "./analyticsService";
 import { createComment } from "./commentService";
 import { redeemCoupon } from "./couponService";
 import { rateCourse } from "./courseRatingService";
@@ -650,7 +654,7 @@ describe("analyticsService", () => {
     });
   });
 
-  describe("owning courses", () => {
+  describe("having courses", () => {
     it("tells an instructor without courses from one whose courses are not listed", () => {
       const newcomer = createUser(
         "New Instructor",
@@ -665,8 +669,108 @@ describe("analyticsService", () => {
       });
       const after = getAnalyticsOverview(newcomer.id, "30d", NOW);
 
-      expect(before).toMatchObject({ ownsCourses: false, courses: [] });
-      expect(after).toMatchObject({ ownsCourses: true, courses: [] });
+      expect(before).toMatchObject({ hasCourses: false, courses: [] });
+      expect(after).toMatchObject({ hasCourses: true, courses: [] });
+    });
+
+    it("tells a platform without courses from one whose courses are not listed", () => {
+      testDb.delete(schema.courses).run();
+      const before = getAnalyticsOverview(null, "30d", NOW);
+
+      createCourse("First Draft", { status: schema.CourseStatus.Draft });
+      const after = getAnalyticsOverview(null, "30d", NOW);
+
+      expect(before).toMatchObject({ hasCourses: false, courses: [] });
+      expect(after).toMatchObject({ hasCourses: true, courses: [] });
+    });
+  });
+
+  describe("all instructors combined", () => {
+    let other: ReturnType<typeof createUser>;
+    let otherCourse: ReturnType<typeof createCourse>;
+
+    beforeEach(() => {
+      other = createUser(
+        "Other Instructor",
+        "other@example.com",
+        schema.UserRole.Instructor
+      );
+      otherCourse = createCourse("Other Course", { instructorId: other.id });
+    });
+
+    it("covers every instructor's courses, adding up to the totals", () => {
+      const [lesson] = addLessons(base.course.id, 2);
+      const [otherLesson] = addLessons(otherCourse.id, 1);
+      enroll(base.course.id);
+      enroll(otherCourse.id);
+      complete([lesson, otherLesson]);
+      sell(10000);
+      sell(5000, "2026-07-14T09:00:00.000Z", otherCourse.id);
+      createComment(base.user.id, lesson.id, null, "First question?");
+      createComment(base.user.id, otherLesson.id, null, "Second question?");
+
+      const overview = getAnalyticsOverview(null, "30d", NOW);
+
+      expect(overview).toMatchObject({
+        totals: { gross: 15000, fee: 3000, earnings: 12000 },
+        // Halfway through one course and all the way through the other.
+        progress: { average: 75, finished: 1, enrolled: 2 },
+        newEnrollments: 2,
+        unansweredQuestions: 2,
+        courses: [
+          { title: "Test Course", earnings: 8000 },
+          { title: "Other Course", earnings: 4000 },
+        ],
+      });
+      expect(overview.chart.slice(-2)).toEqual([
+        { start: "2026-07-14", earnings: 4000 },
+        { start: "2026-07-15", earnings: 8000 },
+      ]);
+    });
+
+    it("leaves out instructors' purchases and enrollments in their own courses only", () => {
+      addLessons(base.course.id, 1);
+      addLessons(otherCourse.id, 1);
+      for (const { id } of [base.instructor, other]) {
+        sell(1000, undefined, base.course.id, id);
+        sell(500, undefined, otherCourse.id, id);
+        enroll(base.course.id, id);
+        enroll(otherCourse.id, id);
+      }
+
+      const overview = getAnalyticsOverview(null, "30d", NOW);
+
+      // What is left is each instructor as a student of the other.
+      expect(overview).toMatchObject({
+        totals: { gross: 1500 },
+        progress: { enrolled: 2 },
+        newEnrollments: 2,
+        courses: [
+          { title: "Test Course", gross: 1000, progress: { enrolled: 1 } },
+          { title: "Other Course", gross: 500, progress: { enrolled: 1 } },
+        ],
+      });
+    });
+  });
+
+  describe("instructors for the picker", () => {
+    it("lists everyone who owns a course once, by name, whatever their role is now", () => {
+      createCourse("Second Course");
+      const demoted = createStudent("Demoted");
+      createCourse("Old Draft", {
+        status: schema.CourseStatus.Draft,
+        instructorId: demoted.id,
+      });
+      createUser(
+        "Without Courses",
+        "without@example.com",
+        schema.UserRole.Instructor
+      );
+
+      expect(getAnalyticsInstructors()).toEqual([
+        { id: demoted.id, name: "Demoted" },
+        { id: base.instructor.id, name: "Test Instructor" },
+      ]);
     });
   });
 

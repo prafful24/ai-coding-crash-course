@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
-import { Link, isRouteErrorResponse, useLocation } from "react-router";
+import {
+  Link,
+  isRouteErrorResponse,
+  useLocation,
+  useSearchParams,
+} from "react-router";
 import { AlertTriangle } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
@@ -20,7 +25,20 @@ const ALL_TIME = ANALYTICS_RANGES.all.label;
 
 export const PLATFORM_FEE_LABEL = `Platform fee (${PLATFORM_FEE_RATE * 100}%)`;
 
+/** Admins are looking at someone else's earnings. */
+export function earningsLabel(isAdmin: boolean) {
+  return isAdmin ? "Instructor earnings" : "Your earnings";
+}
+
 export function RangePicker({ selected }: { selected: AnalyticsRange }) {
+  const [searchParams] = useSearchParams();
+
+  function searchFor(range: AnalyticsRange) {
+    const next = new URLSearchParams(searchParams);
+    next.set("range", range);
+    return `?${next}`;
+  }
+
   return (
     <nav
       aria-label="Time range"
@@ -29,7 +47,7 @@ export function RangePicker({ selected }: { selected: AnalyticsRange }) {
       {(Object.keys(ANALYTICS_RANGES) as AnalyticsRange[]).map((range) => (
         <Link
           key={range}
-          to={`?range=${range}`}
+          to={searchFor(range)}
           preventScrollReset
           aria-current={range === selected ? "true" : undefined}
           className={cn(

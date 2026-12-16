@@ -1,10 +1,11 @@
-import { Link, data } from "react-router";
+import { Link, data, useLocation } from "react-router";
 import { FileEdit, Users } from "lucide-react";
 import type { Route } from "./+types/instructor.$courseId.analytics";
 import {
   AnalyticsError,
   HeadlineNumbers,
   RangePicker,
+  earningsLabel,
 } from "~/components/analytics";
 import { LessonDropOffChart } from "~/components/lesson-drop-off-chart";
 import { Button } from "~/components/ui/button";
@@ -64,6 +65,8 @@ export default function CourseAnalytics({ loaderData }: Route.ComponentProps) {
     unansweredQuestions,
     dropOff,
   } = loaderData;
+  // Going back keeps the range and, for admins, the selected instructor.
+  const { search } = useLocation();
 
   return (
     <div className="mx-auto max-w-7xl p-6 lg:p-8">
@@ -73,7 +76,7 @@ export default function CourseAnalytics({ loaderData }: Route.ComponentProps) {
         </Link>
         <span className="mx-2">/</span>
         <Link
-          to={`/instructor/analytics?range=${range}`}
+          to={`/instructor/analytics${search}`}
           className="hover:text-foreground"
         >
           Analytics
@@ -109,7 +112,7 @@ export default function CourseAnalytics({ loaderData }: Route.ComponentProps) {
       <div className="space-y-6">
         <HeadlineNumbers
           range={range}
-          earningsLabel={isAdmin ? "Instructor earnings" : "Your earnings"}
+          earningsLabel={earningsLabel(isAdmin)}
           totals={totals}
           progress={progress}
           newEnrollments={newEnrollments}
