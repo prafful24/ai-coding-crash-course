@@ -14,6 +14,19 @@ export function formatPrice(cents: number | null | undefined): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
+const moneyFormat = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+});
+
+/**
+ * Format an amount in cents, such as earnings: "$1,234.50". Unlike formatPrice,
+ * zero is an amount rather than a price, so it reads "$0.00".
+ */
+export function formatMoney(cents: number): string {
+  return moneyFormat.format(cents / 100);
+}
+
 /** Whole days between an ISO timestamp and now. Negative values clamp to 0. */
 export function daysSince(iso: string): number {
   const elapsed = Date.now() - new Date(iso).getTime();

@@ -79,6 +79,10 @@ export function enrollUser(
     if (!course) {
       throw new Error("Course not found");
     }
+
+    if (course.instructorId === userId) {
+      throw new Error("Instructors cannot enroll in their own course");
+    }
   }
 
   const enrollment = db
@@ -136,18 +140,5 @@ export function getUserEnrolledCourses(userId: number) {
     .from(enrollments)
     .innerJoin(courses, eq(enrollments.courseId, courses.id))
     .where(eq(enrollments.userId, userId))
-    .all();
-}
-
-export function getCourseEnrolledStudents(courseId: number) {
-  return db
-    .select({
-      enrollmentId: enrollments.id,
-      userId: enrollments.userId,
-      enrolledAt: enrollments.enrolledAt,
-      completedAt: enrollments.completedAt,
-    })
-    .from(enrollments)
-    .where(eq(enrollments.courseId, courseId))
     .all();
 }

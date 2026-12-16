@@ -56,9 +56,11 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   const alreadyRedeemed = coupon.redeemedByUserId !== null;
   const alreadyEnrolled = isUserEnrolled(currentUserId, coupon.courseId);
 
+  const isInstructor = course.instructorId === currentUserId;
+
   // Check country mismatch upfront so we can show a clear message
   let countryMismatch = false;
-  if (!alreadyRedeemed && !alreadyEnrolled) {
+  if (!alreadyRedeemed && !alreadyEnrolled && !isInstructor) {
     const userCountry = await resolveCountry(request);
     const purchase = db
       .select()
@@ -75,6 +77,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     code,
     alreadyRedeemed,
     alreadyEnrolled,
+    isInstructor,
     countryMismatch,
   };
 }
@@ -113,8 +116,14 @@ export default function Redeem({
   loaderData,
   actionData,
 }: Route.ComponentProps) {
-  const { course, code, alreadyRedeemed, alreadyEnrolled, countryMismatch } =
-    loaderData;
+  const {
+    course,
+    code,
+    alreadyRedeemed,
+    alreadyEnrolled,
+    isInstructor,
+    countryMismatch,
+  } = loaderData;
   const fetcher = useFetcher();
   const isSubmitting = fetcher.state !== "idle";
 
@@ -125,9 +134,6 @@ export default function Redeem({
       toast.error(error);
     }
   }, [fetcher.data, actionData]);
-
-  // Determine which state to show
-  const canRedeem = !alreadyRedeemed && !alreadyEnrolled && !countryMismatch;
 
   return (
     <div className="mx-auto max-w-2xl p-6 lg:p-8">
@@ -178,6 +184,17 @@ export default function Redeem({
                   Go to Course
                 </Button>
               </Link>
+            </div>
+          ) : isInstructor ? (
+            <div className="rounded-lg bg-muted p-4">
+              <div className="flex items-center justify-center gap-2">
+                <AlertCircle className="size-5" />
+                <span className="font-medium">This is your own course</span>
+              </div>
+              <p className="mt-2 text-sm text-muted-foreground">
+                You can&apos;t enroll in a course you teach. The coupon has not
+                been used, so it can still be shared with someone else.
+              </p>
             </div>
           ) : countryMismatch ? (
             <div className="rounded-lg bg-amber-50 p-4 dark:bg-amber-900/20">
