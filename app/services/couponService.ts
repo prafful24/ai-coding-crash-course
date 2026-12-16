@@ -2,6 +2,7 @@ import { eq, and, isNull } from "drizzle-orm";
 import { db } from "~/db";
 import { coupons, purchases, enrollments } from "~/db/schema";
 import crypto from "crypto";
+import { getCourseById } from "./courseService";
 
 // ─── Coupon Service ───
 // Handles coupon generation, redemption (with validation), and listing.
@@ -85,7 +86,12 @@ export function redeemCoupon(
     return { ok: false, error: "You are already enrolled in this course" };
   }
 
-  // 4. Country check: match purchaser's country
+  // 4. Instructors can't take a seat in their own course
+  if (getCourseById(coupon.courseId)?.instructorId === userId) {
+    return { ok: false, error: "You can't enroll in your own course" };
+  }
+
+  // 5. Country check: match purchaser's country
   const purchase = db
     .select()
     .from(purchases)
@@ -100,7 +106,7 @@ export function redeemCoupon(
     };
   }
 
-  // 5. Redeem: mark coupon consumed + enroll user
+  // 6. Redeem: mark coupon consumed + enroll user
   db.update(coupons)
     .set({
       redeemedByUserId: userId,

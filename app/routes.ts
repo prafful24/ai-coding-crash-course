@@ -20,6 +20,8 @@ export default [
     ),
     route("instructor", "routes/instructor.tsx"),
     route("instructor/new", "routes/instructor.new.tsx"),
+    route("instructor/analytics", "routes/instructor.analytics.tsx"),
+    route("instructor/questions", "routes/instructor.questions.tsx"),
     route("instructor/:courseId", "routes/instructor.$courseId.tsx"),
     route(
       "instructor/:courseId/lessons/:lessonId",
@@ -32,6 +34,10 @@ export default [
     route(
       "instructor/:courseId/modules/:moduleId",
       "routes/instructor.$courseId.modules.$moduleId.tsx"
+    ),
+    route(
+      "instructor/:courseId/analytics",
+      "routes/instructor.$courseId.analytics.tsx"
     ),
     route(
       "instructor/:courseId/students",

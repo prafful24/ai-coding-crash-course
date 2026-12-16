@@ -1,9 +1,8 @@
 import { Link } from "react-router";
 import type { Route } from "./+types/instructor.$courseId.students";
 import { getCourseById } from "~/services/courseService";
-import { getCourseEnrolledStudents } from "~/services/enrollmentService";
 import { getUserById } from "~/services/userService";
-import { calculateProgress } from "~/services/progressService";
+import { getEnrollmentProgress } from "~/services/progressService";
 import { getQuizByLessonId, getBestAttempt } from "~/services/quizService";
 import { getCurrentUserId } from "~/lib/session";
 import { UserRole } from "~/db/schema";
@@ -58,7 +57,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   }
 
   // Get all enrolled students
-  const enrolledStudents = getCourseEnrolledStudents(courseId);
+  const enrolledStudents = getEnrollmentProgress([courseId]);
 
   // Get all lessons with quizzes for this course
   const courseModules = db
@@ -95,7 +94,6 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   // Build student data with progress and quiz scores
   const students = enrolledStudents.map((enrollment) => {
     const studentUser = getUserById(enrollment.userId);
-    const progress = calculateProgress(enrollment.userId, courseId, false, false);
 
     // Get best quiz attempt for each quiz in this course
     const quizScores = lessonQuizzes.map((lq) => {
@@ -114,8 +112,8 @@ export async function loader({ params, request }: Route.LoaderArgs) {
       name: studentUser?.name ?? "Unknown",
       email: studentUser?.email ?? "",
       enrolledAt: enrollment.enrolledAt,
-      completedAt: enrollment.completedAt,
-      progress,
+      progress: enrollment.percentage,
+      finished: enrollment.finished,
       quizScores,
     };
   });
@@ -280,7 +278,7 @@ export default function InstructorStudentRoster({
                           {progressBar(student.progress)}
                         </td>
                         <td className="px-4 py-3">
-                          {student.completedAt ? (
+                          {student.finished ? (
                             <span className="inline-flex items-center rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-800 dark:bg-green-900/30 dark:text-green-400">
                               Completed
                             </span>

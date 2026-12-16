@@ -37,7 +37,7 @@ function setupTeamAndPurchase(country: string | null = "US") {
     .values({
       userId: base.user.id,
       courseId: base.course.id,
-      pricePaid: 10000,
+      amountPaid: 10000,
       country,
     })
     .returning()
@@ -135,6 +135,7 @@ describe("couponService", () => {
           title: "Second Course",
           slug: "second-course",
           description: "Another course",
+          salesCopy: "Sales copy.",
           instructorId: base.instructor.id,
           categoryId: base.category.id,
           status: schema.CourseStatus.Published,
@@ -147,7 +148,7 @@ describe("couponService", () => {
         .values({
           userId: base.user.id,
           courseId: course2.id,
-          pricePaid: 5000,
+          amountPaid: 5000,
           country: "US",
         })
         .returning()
@@ -244,6 +245,19 @@ describe("couponService", () => {
       // Verify coupon is NOT consumed
       const unchanged = getCouponByCode(coupon.code);
       expect(unchanged!.redeemedByUserId).toBeNull();
+    });
+
+    it("rejects redemption by the course's instructor (coupon stays unconsumed)", () => {
+      const { team, purchase } = setupTeamAndPurchase();
+      const [coupon] = generateCoupons(team.id, base.course.id, purchase.id, 1);
+
+      const result = redeemCoupon(coupon.code, base.instructor.id, "US");
+
+      expect(result).toEqual({
+        ok: false,
+        error: "You can't enroll in your own course",
+      });
+      expect(getCouponByCode(coupon.code)!.redeemedByUserId).toBeNull();
     });
 
     it("rejects redemption from a different country", () => {

@@ -5,8 +5,10 @@ import { UserRole } from "~/db/schema";
 import { UserAvatar } from "~/components/user-avatar";
 import {
   BookOpen,
+  ChartColumn,
   LayoutDashboard,
   GraduationCap,
+  MessageSquare,
   Shield,
   Tag,
   Users,
@@ -45,6 +47,8 @@ interface NavItem {
   to: string;
   icon: React.ReactNode;
   roles: UserRole[] | "all";
+  /** Highlight only on this exact page, not on pages nested under it. */
+  end?: boolean;
 }
 
 const navItems: NavItem[] = [
@@ -61,10 +65,23 @@ const navItems: NavItem[] = [
     roles: [UserRole.Student],
   },
   {
+    label: "Analytics",
+    to: "/instructor/analytics",
+    icon: <ChartColumn className="size-4" />,
+    roles: [UserRole.Instructor, UserRole.Admin],
+  },
+  {
     label: "My Courses",
     to: "/instructor",
     icon: <GraduationCap className="size-4" />,
     roles: [UserRole.Instructor],
+    end: true,
+  },
+  {
+    label: "Questions",
+    to: "/instructor/questions",
+    icon: <MessageSquare className="size-4" />,
+    roles: [UserRole.Instructor, UserRole.Admin],
   },
   {
     label: "Manage Users",
@@ -128,6 +145,7 @@ export function Sidebar({
             <NavLink
               key={item.to}
               to={item.to}
+              end={item.end}
               className={({ isActive }) =>
                 cn(
                   "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",

@@ -2,8 +2,9 @@ import { Form, Link, useActionData, useNavigation, useSearchParams } from "react
 import { redirect, data } from "react-router";
 import { z } from "zod";
 import type { Route } from "./+types/signup";
-import { getUserByEmail, createUser } from "~/services/userService";
+import { getUserByEmail, getUserById, createUser } from "~/services/userService";
 import { UserRole } from "~/db/schema";
+import { getLandingPage } from "~/lib/landing.server";
 import { setCurrentUserId, getCurrentUserId } from "~/lib/session";
 import { parseFormData } from "~/lib/validation";
 import { Button } from "~/components/ui/button";
@@ -30,9 +31,10 @@ export function meta() {
 export async function loader({ request, url }: Route.LoaderArgs) {
   const currentUserId = await getCurrentUserId(request);
   if (currentUserId) {
-    const redirectTo = url.searchParams.get("redirectTo");
-    const destination = redirectTo && redirectTo.startsWith("/") ? redirectTo : "/courses";
-    throw redirect(destination);
+    const user = getUserById(currentUserId);
+    throw redirect(
+      getLandingPage(user?.role, url.searchParams.get("redirectTo"))
+    );
   }
   return {};
 }
@@ -57,13 +59,12 @@ export async function action({ request, url }: Route.ActionArgs) {
   const { name, email } = parsed.data;
 
   const redirectTo = url.searchParams.get("redirectTo");
-  const destination = redirectTo && redirectTo.startsWith("/") ? redirectTo : "/courses";
 
   // If email already exists, silently log them in
   const existingUser = getUserByEmail(email);
   if (existingUser) {
     const cookie = await setCurrentUserId(request, existingUser.id);
-    throw redirect(destination, {
+    throw redirect(getLandingPage(existingUser.role, redirectTo), {
       headers: { "Set-Cookie": cookie },
     });
   }
@@ -71,7 +72,7 @@ export async function action({ request, url }: Route.ActionArgs) {
   // Create new user as student
   const newUser = createUser(name, email, UserRole.Student, null);
   const cookie = await setCurrentUserId(request, newUser.id);
-  throw redirect(destination, {
+  throw redirect(getLandingPage(newUser.role, redirectTo), {
     headers: { "Set-Cookie": cookie },
   });
 }

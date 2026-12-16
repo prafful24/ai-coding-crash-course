@@ -81,6 +81,13 @@ export async function loader({ params, request, url }: Route.LoaderArgs) {
     throw redirect(`/courses/${slug}?already_enrolled=1`);
   }
 
+  // Instructors can buy seats for a team, but can't enroll in their own course.
+  const isInstructor = course.instructorId === currentUserId;
+
+  if (isInstructor && mode !== "team") {
+    throw redirect(`/courses/${slug}`);
+  }
+
   const courseWithDetails = getCourseWithDetails(course.id);
   if (!courseWithDetails) {
     throw data("Course not found.", { status: 404 });
@@ -113,7 +120,7 @@ export async function loader({ params, request, url }: Route.LoaderArgs) {
     tierInfo,
     country,
     countryName,
-    isEnrolled: enrolled,
+    canBuyForSelf: !enrolled && !isInstructor,
   };
 }
 
@@ -143,7 +150,11 @@ export async function action({ params, request }: Route.ActionArgs) {
     : course.price;
 
   if (parsed.data.intent === "confirm-purchase") {
-    if (isUserEnrolled(currentUserId, course.id)) {
+    // Checked before the purchase is recorded, so nobody pays without enrolling.
+    if (
+      isUserEnrolled(currentUserId, course.id) ||
+      course.instructorId === currentUserId
+    ) {
       throw redirect(`/courses/${slug}`);
     }
     createPurchase(currentUserId, course.id, pppPrice, country);
@@ -169,13 +180,13 @@ export default function PurchaseConfirmation({
     pppPrice,
     tierInfo,
     countryName,
-    isEnrolled,
+    canBuyForSelf,
   } = loaderData;
   const fetcher = useFetcher();
   const isSubmitting = fetcher.state !== "idle";
   const [searchParams] = useSearchParams();
   const defaultMode =
-    isEnrolled || searchParams.get("mode") === "team" ? "team" : "self";
+    !canBuyForSelf || searchParams.get("mode") === "team" ? "team" : "self";
   const [quantity, setQuantity] = useState(1);
 
   useEffect(() => {
@@ -261,7 +272,7 @@ export default function PurchaseConfirmation({
             )}
 
             <Tabs defaultValue={defaultMode}>
-              {!isEnrolled && (
+              {canBuyForSelf && (
                 <TabsList className="mb-6 w-full">
                   <TabsTrigger value="self" className="flex-1">
                     Buy for Myself
@@ -274,7 +285,7 @@ export default function PurchaseConfirmation({
 
               <TabsContentNoShift>
                 {/* Buy for Myself */}
-                {!isEnrolled && (
+                {canBuyForSelf && (
                   <TabsContent value="self" forceMount>
                     <div className="flex items-center justify-between">
                       <div>
