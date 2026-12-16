@@ -237,12 +237,12 @@ function getSales(scope: SQL | undefined, rangeStart: Date | null): Sale[] {
 function getStudents(
   scope: { courseId: number; instructorId: number }[]
 ): EnrollmentProgress[] {
-  const instructors = new Map(
+  const instructorByCourse = new Map(
     scope.map(({ courseId, instructorId }) => [courseId, instructorId])
   );
 
-  return getEnrollmentProgress([...instructors.keys()]).filter(
-    (student) => student.userId !== instructors.get(student.courseId)
+  return getEnrollmentProgress([...instructorByCourse.keys()]).filter(
+    (student) => student.userId !== instructorByCourse.get(student.courseId)
   );
 }
 

@@ -26,7 +26,7 @@ const ALL_TIME = ANALYTICS_RANGES.all.label;
 export const PLATFORM_FEE_LABEL = `Platform fee (${PLATFORM_FEE_RATE * 100}%)`;
 
 /** Admins are looking at someone else's earnings. */
-export function earningsLabel(isAdmin: boolean) {
+export function getEarningsLabel(isAdmin: boolean) {
   return isAdmin ? "Instructor earnings" : "Your earnings";
 }
 

@@ -5,7 +5,7 @@ import {
   AnalyticsError,
   HeadlineNumbers,
   RangePicker,
-  earningsLabel,
+  getEarningsLabel,
 } from "~/components/analytics";
 import { LessonDropOffChart } from "~/components/lesson-drop-off-chart";
 import { Button } from "~/components/ui/button";
@@ -112,7 +112,7 @@ export default function CourseAnalytics({ loaderData }: Route.ComponentProps) {
       <div className="space-y-6">
         <HeadlineNumbers
           range={range}
-          earningsLabel={earningsLabel(isAdmin)}
+          earningsLabel={getEarningsLabel(isAdmin)}
           totals={totals}
           progress={progress}
           newEnrollments={newEnrollments}

@@ -8,7 +8,7 @@ import {
   HeadlineNumbers,
   PLATFORM_FEE_LABEL,
   RangePicker,
-  earningsLabel,
+  getEarningsLabel,
   finishedLabel,
 } from "~/components/analytics";
 import { EarningsChart } from "~/components/earnings-chart";
@@ -196,7 +196,7 @@ export default function InstructorAnalytics({
         <div className="space-y-6">
           <HeadlineNumbers
             range={range}
-            earningsLabel={earningsLabel(isAdmin)}
+            earningsLabel={getEarningsLabel(isAdmin)}
             totals={totals}
             progress={progress}
             newEnrollments={newEnrollments}
@@ -266,7 +266,7 @@ export default function InstructorAnalytics({
                         scope="col"
                         className="py-3 pl-4 text-right font-medium"
                       >
-                        {earningsLabel(isAdmin)}
+                        {getEarningsLabel(isAdmin)}
                       </th>
                     </tr>
                   </thead>
