@@ -138,7 +138,7 @@ async function seed() {
       email: "alex.rivera@ralph.dev",
       role: UserRole.Admin,
       avatarUrl: "https://api.dicebear.com/9.x/avataaars/svg?seed=alex",
-      createdAt: daysAgo(120),
+      createdAt: daysAgo(170),
     })
     .returning()
     .all();
@@ -151,7 +151,7 @@ async function seed() {
       role: UserRole.Instructor,
       avatarUrl: "https://api.dicebear.com/9.x/avataaars/svg?seed=sarah",
       bio: "Senior TypeScript engineer with 10 years of experience building large-scale web applications. Previously at Stripe and Vercel. Passionate about type safety and developer tooling.",
-      createdAt: daysAgo(100),
+      createdAt: daysAgo(160),
     })
     .returning()
     .all();
@@ -229,8 +229,8 @@ async function seed() {
     .insert(schema.users)
     .values(
       [
-        { name: "Noah Fischer", joined: 88 },
-        { name: "Ava Okafor", joined: 80 },
+        { name: "Noah Fischer", joined: 130 },
+        { name: "Ava Okafor", joined: 108 },
         { name: "Lucas Silva", joined: 72 },
         { name: "Mia Novak", joined: 66 },
         { name: "Ethan Brooks", joined: 58 },
@@ -318,7 +318,7 @@ By the end of this course, you'll understand why TypeScript has become the defau
       status: CourseStatus.Published,
       coverImageUrl: "/images/course-typescript.svg",
       price: 4999,
-      createdAt: daysAgo(90),
+      createdAt: daysAgo(150),
       updatedAt: daysAgo(10),
     })
     .returning()
@@ -689,7 +689,7 @@ Practice by converting an existing JavaScript project to TypeScript. Start with 
     },
   ];
 
-  const course1LessonIds = createLessons(course1.id, c1Modules, 90);
+  const course1LessonIds = createLessons(course1.id, c1Modules, 150);
 
   console.log(
     `Created course "${course1.title}" with ${c1Modules.length} modules and ${course1LessonIds.length} lessons.`
@@ -2038,8 +2038,9 @@ Developers who are comfortable with generics and discriminated unions. If those 
   // ─── Analytics Cohort ───
   // Purchases, enrollments and progress for the extra students. Progress covers
   // finishers, students who have not started, students part-way through, and
-  // students who skipped lessons. Everything is spelled out rather than random,
-  // so the numbers are the same on every seed.
+  // students who skipped lessons. Two enrollments are older than 90 days, so
+  // Sarah's analytics differ between every time range. Everything is spelled out
+  // rather than random, so the numbers are the same on every seed.
 
   /** Lesson numbers, counting from 1 and including both ends. */
   function lessonRange(from: number, to: number) {
@@ -2065,14 +2066,14 @@ Developers who are comfortable with generics and discriminated unions. If those 
       student: noah, // finished
       in: typescript,
       country: "DE",
-      enrolledDaysAgo: 86,
+      enrolledDaysAgo: 128,
       completed: lessonRange(1, 19),
     },
     {
       student: ava, // stopped at the type system fundamentals
       in: typescript,
       country: "NG",
-      enrolledDaysAgo: 78,
+      enrolledDaysAgo: 104,
       completed: lessonRange(1, 6),
     },
     {

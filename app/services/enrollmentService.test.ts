@@ -22,7 +22,6 @@ import {
   getEnrollmentsByCourse,
   getEnrollmentCountForCourse,
   getUserEnrolledCourses,
-  getCourseEnrolledStudents,
   markEnrollmentComplete,
 } from "./enrollmentService";
 
@@ -235,20 +234,6 @@ describe("enrollmentService", () => {
 
     it("returns empty array when user has no enrollments", () => {
       expect(getUserEnrolledCourses(base.user.id)).toHaveLength(0);
-    });
-  });
-
-  describe("getCourseEnrolledStudents", () => {
-    it("returns enrolled students for a course", () => {
-      enrollUser(base.user.id, base.course.id, false, false);
-
-      const students = getCourseEnrolledStudents(base.course.id);
-      expect(students).toHaveLength(1);
-      expect(students[0].userId).toBe(base.user.id);
-    });
-
-    it("returns empty array when course has no enrollments", () => {
-      expect(getCourseEnrolledStudents(base.course.id)).toHaveLength(0);
     });
   });
 });

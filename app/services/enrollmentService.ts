@@ -138,16 +138,3 @@ export function getUserEnrolledCourses(userId: number) {
     .where(eq(enrollments.userId, userId))
     .all();
 }
-
-export function getCourseEnrolledStudents(courseId: number) {
-  return db
-    .select({
-      enrollmentId: enrollments.id,
-      userId: enrollments.userId,
-      enrolledAt: enrollments.enrolledAt,
-      completedAt: enrollments.completedAt,
-    })
-    .from(enrollments)
-    .where(eq(enrollments.courseId, courseId))
-    .all();
-}
