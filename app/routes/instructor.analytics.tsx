@@ -1,4 +1,4 @@
-import { Link, isRouteErrorResponse } from "react-router";
+import { Link, isRouteErrorResponse, useLocation } from "react-router";
 import { AlertTriangle, GraduationCap, Plus } from "lucide-react";
 import type { Route } from "./+types/instructor.analytics";
 import { EarningsChart } from "~/components/earnings-chart";
@@ -246,6 +246,7 @@ export function HydrateFallback() {
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+  const { pathname, search } = useLocation();
   let title = "Something went wrong";
   let message = "An unexpected error occurred while loading your analytics.";
   let signedOut = false;
@@ -275,7 +276,11 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
         <p className="mb-6 text-muted-foreground">{message}</p>
         <Button asChild>
           {signedOut ? (
-            <Link to="/login?redirectTo=/instructor/analytics">Sign in</Link>
+            <Link
+              to={`/login?redirectTo=${encodeURIComponent(pathname + search)}`}
+            >
+              Sign in
+            </Link>
           ) : (
             <Link to="/courses">Browse Courses</Link>
           )}

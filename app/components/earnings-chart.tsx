@@ -1,4 +1,4 @@
-import type { ChartPeriod } from "~/lib/analytics";
+import type { ChartPeriod, EarningsPeriod } from "~/lib/analytics";
 import { formatMoney } from "~/lib/utils";
 
 const MAX_AXIS_LABELS = 6;
@@ -33,8 +33,8 @@ export function EarningsChart({
   data,
   period,
 }: {
-  /** One entry per period, oldest first. `start` is a UTC YYYY-MM-DD date. */
-  data: { start: string; earnings: number }[];
+  /** One entry per period, oldest first. */
+  data: EarningsPeriod[];
   period: ChartPeriod;
 }) {
   const max = Math.max(0, ...data.map((entry) => entry.earnings));

@@ -6,6 +6,7 @@ import {
   PLATFORM_FEE_RATE,
   type AnalyticsRange,
   type ChartPeriod,
+  type EarningsPeriod,
 } from "~/lib/analytics";
 import { getCoursesByInstructor } from "./courseService";
 
@@ -20,12 +21,6 @@ export type Earnings = {
   /** The platform's cut. */
   fee: number;
   /** What the instructor keeps: gross minus fee. */
-  earnings: number;
-};
-
-export type EarningsPeriod = {
-  /** The period's first date, as YYYY-MM-DD. */
-  start: string;
   earnings: number;
 };
 

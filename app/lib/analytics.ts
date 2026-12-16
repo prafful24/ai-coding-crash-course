@@ -10,6 +10,14 @@ export const PLATFORM_FEE_RATE = 0.2;
 
 export type ChartPeriod = "day" | "week" | "month";
 
+/** One bar of the earnings chart. */
+export type EarningsPeriod = {
+  /** The period's first UTC date, as YYYY-MM-DD. */
+  start: string;
+  /** In cents. */
+  earnings: number;
+};
+
 /**
  * `days` is the number of UTC dates covered, including today; null means no
  * limit. `period` is what one bar of the earnings chart covers.

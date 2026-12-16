@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createTestDb, seedBaseData } from "~/test/setup";
 import * as schema from "~/db/schema";
+import type { AnalyticsRange } from "~/lib/analytics";
 
 let testDb: ReturnType<typeof createTestDb>;
 let base: ReturnType<typeof seedBaseData>;
@@ -18,6 +19,14 @@ import { createTeamPurchase } from "./purchaseService";
 
 // A Wednesday.
 const NOW = new Date("2026-07-15T12:00:00.000Z");
+
+function createUser(name: string, email: string, role: schema.UserRole) {
+  return testDb
+    .insert(schema.users)
+    .values({ name, email, role })
+    .returning()
+    .get();
+}
 
 function sell(
   amountPaid: number,
@@ -66,6 +75,10 @@ describe("analyticsService", () => {
   beforeEach(() => {
     testDb = createTestDb();
     base = seedBaseData(testDb);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   describe("earnings", () => {
@@ -136,15 +149,11 @@ describe("analyticsService", () => {
         .set({ createdAt: "2026-07-10T09:00:00.000Z" })
         .run();
       // A seat redeemed later is an enrollment, not another sale.
-      const member = testDb
-        .insert(schema.users)
-        .values({
-          name: "Team Member",
-          email: "member@example.com",
-          role: schema.UserRole.Student,
-        })
-        .returning()
-        .get();
+      const member = createUser(
+        "Team Member",
+        "member@example.com",
+        schema.UserRole.Student
+      );
       redeemCoupon(coupons[0].code, member.id, "US");
 
       const { totals, chart } = getAnalyticsOverview(
@@ -175,7 +184,7 @@ describe("analyticsService", () => {
   });
 
   describe("which courses appear", () => {
-    function listedTitles(range: "30d" | "90d" | "all" = "30d") {
+    function listedTitles(range: AnalyticsRange = "30d") {
       return getAnalyticsOverview(base.instructor.id, range, NOW).courses.map(
         (course) => course.title
       );
@@ -236,15 +245,11 @@ describe("analyticsService", () => {
     });
 
     it("leaves out other instructors' courses and sales", () => {
-      const other = testDb
-        .insert(schema.users)
-        .values({
-          name: "Other Instructor",
-          email: "other@example.com",
-          role: schema.UserRole.Instructor,
-        })
-        .returning()
-        .get();
+      const other = createUser(
+        "Other Instructor",
+        "other@example.com",
+        schema.UserRole.Instructor
+      );
       const otherCourse = createCourse("Other", { instructorId: other.id });
       sell(1000, undefined, otherCourse.id);
 
@@ -256,7 +261,7 @@ describe("analyticsService", () => {
   });
 
   describe("time range", () => {
-    function gross(range: "30d" | "90d" | "all") {
+    function gross(range: AnalyticsRange) {
       return getAnalyticsOverview(base.instructor.id, range, NOW).totals.gross;
     }
 
@@ -277,6 +282,27 @@ describe("analyticsService", () => {
       expect(gross("90d")).toBe(110);
     });
 
+    it("uses UTC dates when the server's own date differs", () => {
+      vi.stubEnv("TZ", "America/Los_Angeles");
+      const now = new Date("2026-07-15T02:00:00.000Z");
+      expect(now.getDate()).toBe(14); // still yesterday on the server
+
+      sell(1000, "2026-06-15T23:59:59.999Z");
+      sell(2000, "2026-06-16T00:00:00.000Z");
+      sell(3000, "2026-07-15T01:00:00.000Z");
+
+      const { totals, chart } = getAnalyticsOverview(
+        base.instructor.id,
+        "30d",
+        now
+      );
+
+      expect(totals.gross).toBe(5000);
+      expect(chart).toHaveLength(30);
+      expect(chart[0]).toEqual({ start: "2026-06-16", earnings: 1600 });
+      expect(chart[29]).toEqual({ start: "2026-07-15", earnings: 2400 });
+    });
+
     it("counts every sale for all time", () => {
       sell(1, "2020-01-01T00:00:00.000Z");
       sell(10, "2026-04-17T00:00:00.000Z");
@@ -287,7 +313,7 @@ describe("analyticsService", () => {
   });
 
   describe("chart", () => {
-    function chart(range: "30d" | "90d" | "all") {
+    function chart(range: AnalyticsRange) {
       return getAnalyticsOverview(base.instructor.id, range, NOW).chart;
     }
 
@@ -322,8 +348,9 @@ describe("analyticsService", () => {
     });
 
     it("groups all time by month, from the first sale to now", () => {
-      sell(1000, "2025-11-30T23:59:59.999Z");
+      // Recorded out of order.
       sell(2000, "2026-02-01T00:00:00.000Z");
+      sell(1000, "2025-11-30T23:59:59.999Z");
 
       expect(chart("all")).toEqual([
         { start: "2025-11-01", earnings: 800 },
@@ -345,15 +372,11 @@ describe("analyticsService", () => {
 
   describe("owning courses", () => {
     it("tells an instructor without courses from one whose courses are not listed", () => {
-      const newcomer = testDb
-        .insert(schema.users)
-        .values({
-          name: "New Instructor",
-          email: "new@example.com",
-          role: schema.UserRole.Instructor,
-        })
-        .returning()
-        .get();
+      const newcomer = createUser(
+        "New Instructor",
+        "new@example.com",
+        schema.UserRole.Instructor
+      );
       const before = getAnalyticsOverview(newcomer.id, "30d", NOW);
 
       createCourse("First Draft", {
