@@ -1,4 +1,4 @@
-import { eq, and, or, sql, desc } from "drizzle-orm";
+import { eq, and, or, sql, desc, inArray, countDistinct } from "drizzle-orm";
 import { db } from "~/db";
 import {
   lessonProgress,
@@ -223,6 +223,66 @@ export function getCompletedLessonCount(userId: number, courseId: number) {
 
 export function getTotalLessonCount(courseId: number) {
   return getCourseLessonIds(courseId).length;
+}
+
+export type EnrollmentProgress = {
+  courseId: number;
+  userId: number;
+  enrolledAt: string;
+  completedLessons: number;
+  totalLessons: number;
+  /** Whole percentage for display, 0 for a course without lessons. */
+  percentage: number;
+  /**
+   * Every current lesson is completed. Compares counts, because a rounded
+   * percentage reaches 100 too early. Never true for a course without lessons.
+   */
+  finished: boolean;
+};
+
+/**
+ * Progress for every enrollment in the given courses, in one query — for pages
+ * about many students, where the per-student helpers would fire several queries
+ * each. Progress without an enrollment is left out, and repeated progress
+ * records for a lesson count once.
+ */
+export function getEnrollmentProgress(
+  courseIds: number[]
+): EnrollmentProgress[] {
+  if (courseIds.length === 0) return [];
+
+  return db
+    .select({
+      courseId: enrollments.courseId,
+      userId: enrollments.userId,
+      enrolledAt: enrollments.enrolledAt,
+      completedLessons: countDistinct(lessonProgress.lessonId),
+      totalLessons: countDistinct(lessons.id),
+    })
+    .from(enrollments)
+    .leftJoin(modules, eq(modules.courseId, enrollments.courseId))
+    .leftJoin(lessons, eq(lessons.moduleId, modules.id))
+    .leftJoin(
+      lessonProgress,
+      and(
+        eq(lessonProgress.lessonId, lessons.id),
+        eq(lessonProgress.userId, enrollments.userId),
+        eq(lessonProgress.status, LessonProgressStatus.Completed)
+      )
+    )
+    .where(inArray(enrollments.courseId, courseIds))
+    .groupBy(enrollments.id)
+    .orderBy(enrollments.id)
+    .all()
+    .map((row) => ({
+      ...row,
+      percentage:
+        row.totalLessons > 0
+          ? Math.round((row.completedLessons / row.totalLessons) * 100)
+          : 0,
+      finished:
+        row.totalLessons > 0 && row.completedLessons === row.totalLessons,
+    }));
 }
 
 export function isLessonCompleted(userId: number, lessonId: number) {

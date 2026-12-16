@@ -8,7 +8,13 @@ import {
   type ChartPeriod,
   type EarningsPeriod,
 } from "~/lib/analytics";
+import { getUnansweredQuestions } from "./commentService";
+import { getCourseRatingSummaries } from "./courseRatingService";
 import { getCoursesByInstructor } from "./courseService";
+import {
+  getEnrollmentProgress,
+  type EnrollmentProgress,
+} from "./progressService";
 
 // ─── Analytics Service ───
 // Every calculation behind the instructor analytics pages.
@@ -22,6 +28,13 @@ export type Earnings = {
   fee: number;
   /** What the instructor keeps: gross minus fee. */
   earnings: number;
+};
+
+export type ProgressSummary = {
+  /** Mean progress across enrollments, as a whole percentage. */
+  average: number;
+  finished: number;
+  enrolled: number;
 };
 
 type Sale = { courseId: number; amountPaid: number; createdAt: string };
@@ -45,6 +58,28 @@ function sumEarnings(sales: Sale[]): Earnings {
   }
 
   return { gross, fee, earnings: gross - fee };
+}
+
+/**
+ * Null when there is nothing to measure. Enrollments in a course without lessons
+ * have no progress, so they count towards neither the average nor the finishers.
+ */
+function summarizeProgress(
+  enrolled: EnrollmentProgress[]
+): ProgressSummary | null {
+  const students = enrolled.filter((student) => student.totalLessons > 0);
+  if (students.length === 0) return null;
+
+  const progress = students.reduce(
+    (sum, student) => sum + student.completedLessons / student.totalLessons,
+    0
+  );
+
+  return {
+    average: Math.round((progress / students.length) * 100),
+    finished: students.filter((student) => student.finished).length,
+    enrolled: students.length,
+  };
 }
 
 /** Midnight UTC on the range's first day, or null when it has no start. */
@@ -191,13 +226,28 @@ export function getAnalyticsOverview(
     .orderBy(purchases.createdAt)
     .all();
 
+  const courseIds = listedCourses.map((course) => course.courseId);
+  const ratings = getCourseRatingSummaries(courseIds);
+  const students = getEnrollmentProgress(courseIds).filter(
+    (student) => student.userId !== instructorId
+  );
+
   return {
     /** False only for someone with no courses at all, listed or not. */
     ownsCourses: getCoursesByInstructor(instructorId).length > 0,
     totals: sumEarnings(sales),
+    progress: summarizeProgress(students),
+    newEnrollments: students.filter(
+      (student) => !rangeStart || student.enrolledAt >= rangeStart.toISOString()
+    ).length,
+    unansweredQuestions: getUnansweredQuestions(instructorId).length,
     courses: listedCourses.map((course) => ({
       ...course,
       ...sumEarnings(sales.filter((sale) => sale.courseId === course.courseId)),
+      progress: summarizeProgress(
+        students.filter((student) => student.courseId === course.courseId)
+      ),
+      rating: ratings.get(course.courseId)!,
     })),
     chart: getEarningsChart(sales, range, now),
   };

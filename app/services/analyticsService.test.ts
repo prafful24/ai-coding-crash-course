@@ -14,7 +14,9 @@ vi.mock("~/db", () => ({
 
 // Import after mock so the module picks up our test db
 import { getAnalyticsOverview } from "./analyticsService";
+import { createComment } from "./commentService";
 import { redeemCoupon } from "./couponService";
+import { rateCourse } from "./courseRatingService";
 import { createTeamPurchase } from "./purchaseService";
 
 // A Wednesday.
@@ -41,12 +43,59 @@ function sell(
     .get();
 }
 
-function enroll(courseId: number, userId = base.user.id) {
+function enroll(
+  courseId: number,
+  userId = base.user.id,
+  enrolledAt = "2026-07-15T09:00:00.000Z"
+) {
   return testDb
     .insert(schema.enrollments)
-    .values({ userId, courseId })
+    .values({ userId, courseId, enrolledAt })
     .returning()
     .get();
+}
+
+/** Adds a module of lessons to a course, after any it already has. */
+function addLessons(courseId: number, count: number) {
+  const position = testDb.select().from(schema.modules).all().length + 1;
+  const module = testDb
+    .insert(schema.modules)
+    .values({ courseId, title: `Module ${position}`, position })
+    .returning()
+    .get();
+
+  return Array.from({ length: count }, (_, i) =>
+    testDb
+      .insert(schema.lessons)
+      .values({
+        moduleId: module.id,
+        title: `Lesson ${i + 1}`,
+        position: i + 1,
+      })
+      .returning()
+      .get()
+  );
+}
+
+function complete(
+  lessons: { id: number }[],
+  userId = base.user.id,
+  status = schema.LessonProgressStatus.Completed
+) {
+  for (const lesson of lessons) {
+    testDb
+      .insert(schema.lessonProgress)
+      .values({ userId, lessonId: lesson.id, status })
+      .run();
+  }
+}
+
+function createStudent(name: string) {
+  return createUser(
+    name,
+    `${name.toLowerCase()}@example.com`,
+    schema.UserRole.Student
+  );
 }
 
 function createCourse(
@@ -367,6 +416,236 @@ describe("analyticsService", () => {
 
     it("has only the current month for all time without sales", () => {
       expect(chart("all")).toEqual([{ start: "2026-07-01", earnings: 0 }]);
+    });
+  });
+
+  describe("progress", () => {
+    function overview(range: AnalyticsRange = "30d") {
+      return getAnalyticsOverview(base.instructor.id, range, NOW);
+    }
+
+    it("shows a course's average progress and how many students finished", () => {
+      const lessons = addLessons(base.course.id, 4);
+      const halfway = createStudent("Halfway");
+      const idle = createStudent("Idle");
+      enroll(base.course.id);
+      enroll(base.course.id, halfway.id);
+      enroll(base.course.id, idle.id);
+      complete(lessons);
+      complete(lessons.slice(0, 2), halfway.id);
+
+      expect(overview().courses).toMatchObject([
+        { progress: { average: 50, finished: 1, enrolled: 3 } },
+      ]);
+    });
+
+    it("has no progress for courses without students or without lessons", () => {
+      addLessons(base.course.id, 2);
+      const empty = createCourse("No Lessons");
+      enroll(empty.id);
+
+      const { courses, progress } = overview();
+
+      expect(courses).toMatchObject([
+        { title: "Test Course", progress: null },
+        { title: "No Lessons", progress: null },
+      ]);
+      expect(progress).toBeNull();
+    });
+
+    it("leaves out the instructor's own enrollment", () => {
+      const lessons = addLessons(base.course.id, 2);
+      enroll(base.course.id);
+      enroll(base.course.id, base.instructor.id);
+      complete(lessons, base.instructor.id);
+
+      const { courses, progress } = overview();
+
+      expect(progress).toEqual({ average: 0, finished: 0, enrolled: 1 });
+      expect(courses).toMatchObject([{ progress }]);
+    });
+
+    it("weights every enrollment equally in the overall average", () => {
+      // Three students at 0% in one course and one at 100% in another. Averaging
+      // the two courses instead would give 50.
+      addLessons(base.course.id, 2);
+      enroll(base.course.id);
+      enroll(base.course.id, createStudent("Second").id);
+      enroll(base.course.id, createStudent("Third").id);
+      const small = createCourse("Small Course");
+      const smallLessons = addLessons(small.id, 5);
+      enroll(small.id);
+      complete(smallLessons);
+
+      const { courses, progress } = overview();
+
+      expect(courses).toMatchObject([
+        { progress: { average: 0, finished: 0, enrolled: 3 } },
+        { progress: { average: 100, finished: 1, enrolled: 1 } },
+      ]);
+      expect(progress).toEqual({ average: 25, finished: 1, enrolled: 4 });
+    });
+
+    it("does not count a student as finished when progress only rounds to 100%", () => {
+      const lessons = addLessons(base.course.id, 201);
+      enroll(base.course.id);
+      complete(lessons.slice(1));
+
+      expect(overview().progress).toEqual({
+        average: 100,
+        finished: 0,
+        enrolled: 1,
+      });
+    });
+
+    it("measures against current lessons, ignoring the stored completion date", () => {
+      const lessons = addLessons(base.course.id, 2);
+      enroll(base.course.id);
+      complete(lessons);
+      testDb
+        .update(schema.enrollments)
+        .set({ completedAt: "2026-07-01T09:00:00.000Z" })
+        .run();
+      expect(overview().progress).toMatchObject({ average: 100, finished: 1 });
+
+      addLessons(base.course.id, 2);
+
+      expect(overview().progress).toMatchObject({ average: 50, finished: 0 });
+    });
+
+    it("ignores progress without an enrollment", () => {
+      const lessons = addLessons(base.course.id, 2);
+      enroll(base.course.id);
+      complete(lessons, createStudent("Visitor").id);
+
+      expect(overview().progress).toEqual({
+        average: 0,
+        finished: 0,
+        enrolled: 1,
+      });
+    });
+
+    it("counts repeated progress records for a lesson once", () => {
+      const lessons = addLessons(base.course.id, 4);
+      enroll(base.course.id);
+      complete(lessons.slice(0, 2));
+      complete(lessons.slice(0, 2));
+
+      expect(overview().progress).toEqual({
+        average: 50,
+        finished: 0,
+        enrolled: 1,
+      });
+    });
+
+    it("does not count lessons that are only in progress", () => {
+      const lessons = addLessons(base.course.id, 2);
+      enroll(base.course.id);
+      complete(lessons.slice(0, 1));
+      complete(
+        lessons.slice(1),
+        base.user.id,
+        schema.LessonProgressStatus.InProgress
+      );
+
+      expect(overview().progress).toMatchObject({ average: 50, finished: 0 });
+    });
+
+    it("includes students who joined with a team coupon", () => {
+      const lessons = addLessons(base.course.id, 2);
+      const { coupons } = createTeamPurchase(
+        base.user.id,
+        base.course.id,
+        25000,
+        "US",
+        5
+      );
+      const member = createStudent("Member");
+      redeemCoupon(coupons[0].code, member.id, "US");
+      complete(lessons, member.id);
+
+      // The buyer has no seat of their own.
+      expect(overview().progress).toEqual({
+        average: 100,
+        finished: 1,
+        enrolled: 1,
+      });
+    });
+  });
+
+  describe("other signals", () => {
+    it("counts new enrollments in the range, without the instructor's own", () => {
+      const first = "2026-06-16T00:00:00.000Z"; // first moment of 30 days
+      const before = "2026-06-15T23:59:59.999Z";
+      enroll(base.course.id, base.user.id, first);
+      enroll(base.course.id, createStudent("Earlier").id, before);
+      enroll(base.course.id, base.instructor.id, first);
+
+      const newEnrollments = (range: AnalyticsRange) =>
+        getAnalyticsOverview(base.instructor.id, range, NOW).newEnrollments;
+
+      expect(newEnrollments("30d")).toBe(1);
+      expect(newEnrollments("90d")).toBe(2);
+      expect(newEnrollments("all")).toBe(2);
+    });
+
+    it("counts the instructor's unanswered questions", () => {
+      const [lesson] = addLessons(base.course.id, 1);
+      const answered = createComment(base.user.id, lesson.id, null, "Why?");
+      createComment(base.instructor.id, lesson.id, answered.id, "Because.");
+      createComment(base.user.id, lesson.id, null, "How?");
+      const other = createUser(
+        "Other Instructor",
+        "other@example.com",
+        schema.UserRole.Instructor
+      );
+      const otherCourse = createCourse("Other", { instructorId: other.id });
+      const [otherLesson] = addLessons(otherCourse.id, 1);
+      createComment(base.user.id, otherLesson.id, null, "Elsewhere?");
+
+      const overview = getAnalyticsOverview(base.instructor.id, "30d", NOW);
+
+      expect(overview.unansweredQuestions).toBe(1);
+    });
+
+    it("shows each course's average rating and number of ratings", () => {
+      createCourse("Unrated");
+      rateCourse(base.user.id, base.course.id, 5);
+      rateCourse(createStudent("Critic").id, base.course.id, 2);
+
+      const { courses } = getAnalyticsOverview(base.instructor.id, "30d", NOW);
+
+      expect(courses).toMatchObject([
+        { title: "Test Course", rating: { average: 3.5, count: 2 } },
+        { title: "Unrated", rating: { average: null, count: 0 } },
+      ]);
+    });
+
+    it("keeps progress, finishers, questions and ratings the same across ranges", () => {
+      const longAgo = "2024-01-01T09:00:00.000Z";
+      const lessons = addLessons(base.course.id, 2);
+      const newcomer = createStudent("Newcomer");
+      enroll(base.course.id, base.user.id, longAgo);
+      enroll(base.course.id, newcomer.id);
+      complete(lessons);
+      createComment(base.user.id, lessons[0].id, null, "Anyone there?");
+      testDb.update(schema.comments).set({ createdAt: longAgo }).run();
+      rateCourse(base.user.id, base.course.id, 4);
+      testDb
+        .update(schema.courseRatings)
+        .set({ createdAt: longAgo, updatedAt: longAgo })
+        .run();
+
+      const progress = { average: 50, finished: 1, enrolled: 2 };
+      for (const range of ["30d", "90d", "all"] as const) {
+        expect(
+          getAnalyticsOverview(base.instructor.id, range, NOW)
+        ).toMatchObject({
+          progress,
+          unansweredQuestions: 1,
+          courses: [{ progress, rating: { average: 4, count: 1 } }],
+        });
+      }
     });
   });
 

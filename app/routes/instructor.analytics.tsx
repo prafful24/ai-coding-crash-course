@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link, isRouteErrorResponse, useLocation } from "react-router";
 import { AlertTriangle, GraduationCap, Plus } from "lucide-react";
 import type { Route } from "./+types/instructor.analytics";
@@ -21,7 +22,12 @@ import {
   type ChartPeriod,
 } from "~/lib/analytics";
 import { cn, formatMoney } from "~/lib/utils";
-import { getAnalyticsOverview } from "~/services/analyticsService";
+import {
+  getAnalyticsOverview,
+  type ProgressSummary,
+} from "~/services/analyticsService";
+
+const ALL_TIME = ANALYTICS_RANGES.all.label;
 
 const PERIOD_DESCRIPTIONS: Record<ChartPeriod, string> = {
   day: "By day",
@@ -32,7 +38,7 @@ const PERIOD_DESCRIPTIONS: Record<ChartPeriod, string> = {
 export function meta() {
   return [
     { title: "Analytics — Cadence" },
-    { name: "description", content: "See what your courses earn" },
+    { name: "description", content: "See how your courses are doing" },
   ];
 }
 
@@ -71,11 +77,58 @@ function RangePicker({ selected }: { selected: AnalyticsRange }) {
   );
 }
 
+/** One headline number, with a note on the dates it covers. */
+function Stat({
+  label,
+  period,
+  value,
+  detail,
+}: {
+  label: string;
+  period: string;
+  value: ReactNode;
+  detail?: ReactNode;
+}) {
+  return (
+    <Card>
+      <CardContent>
+        <h2 className="text-sm font-medium text-muted-foreground">{label}</h2>
+        <p className="mt-1 text-3xl font-bold tabular-nums">{value}</p>
+        {detail && <p className="mt-1 text-sm">{detail}</p>}
+        <p className="mt-1 text-xs text-muted-foreground">{period}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Stands in for a number that has nothing to measure, where 0 would mislead. */
+function Dash({ meaning }: { meaning: string }) {
+  return (
+    <span className="text-muted-foreground">
+      <span aria-hidden="true">—</span>
+      <span className="sr-only">{meaning}</span>
+    </span>
+  );
+}
+
+function finishedLabel({ finished, enrolled }: ProgressSummary) {
+  return `${finished} of ${enrolled} finished`;
+}
+
 export default function InstructorAnalytics({
   loaderData,
 }: Route.ComponentProps) {
-  const { range, ownsCourses, totals, courses, chart } = loaderData;
-  const { period } = ANALYTICS_RANGES[range];
+  const {
+    range,
+    ownsCourses,
+    totals,
+    progress,
+    newEnrollments,
+    unansweredQuestions,
+    courses,
+    chart,
+  } = loaderData;
+  const { period, days, label } = ANALYTICS_RANGES[range];
   const feeLabel = `Platform fee (${PLATFORM_FEE_RATE * 100}%)`;
 
   return (
@@ -92,7 +145,7 @@ export default function InstructorAnalytics({
         <div>
           <h1 className="text-3xl font-bold">Analytics</h1>
           <p className="mt-1 text-muted-foreground">
-            See what your courses earn
+            See how your courses are doing
           </p>
         </div>
         {ownsCourses && <RangePicker selected={range} />}
@@ -139,6 +192,39 @@ export default function InstructorAnalytics({
             </CardContent>
           </Card>
 
+          <div className="grid gap-6 sm:grid-cols-3">
+            <Stat
+              label="Average progress"
+              period={ALL_TIME}
+              value={
+                progress ? (
+                  `${progress.average}%`
+                ) : (
+                  <Dash meaning="No progress yet" />
+                )
+              }
+              detail={progress && finishedLabel(progress)}
+            />
+            <Stat
+              label="New enrollments"
+              period={days === null ? ALL_TIME : `Last ${label}`}
+              value={newEnrollments}
+            />
+            <Stat
+              label="Unanswered questions"
+              period={ALL_TIME}
+              value={unansweredQuestions}
+              detail={
+                <Link
+                  to="/instructor/questions"
+                  className="font-medium underline underline-offset-4 hover:no-underline"
+                >
+                  View questions
+                </Link>
+              }
+            />
+          </div>
+
           <Card>
             <CardHeader>
               <CardTitle>
@@ -158,6 +244,9 @@ export default function InstructorAnalytics({
               <CardTitle>
                 <h2>Courses</h2>
               </CardTitle>
+              <CardDescription>
+                Progress and ratings are all-time.
+              </CardDescription>
             </CardHeader>
             <CardContent className="overflow-x-auto">
               {courses.length === 0 ? (
@@ -170,6 +259,18 @@ export default function InstructorAnalytics({
                     <tr className="border-b text-left text-muted-foreground">
                       <th scope="col" className="py-3 pr-4 font-medium">
                         Course
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-4 py-3 text-right font-medium"
+                      >
+                        Average progress
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-4 py-3 text-right font-medium"
+                      >
+                        Rating
                       </th>
                       <th
                         scope="col"
@@ -209,6 +310,33 @@ export default function InstructorAnalytics({
                           )}
                         </th>
                         <td className="px-4 py-3 text-right tabular-nums">
+                          {course.progress ? (
+                            <>
+                              {course.progress.average}%
+                              <span className="block whitespace-nowrap text-xs text-muted-foreground">
+                                {finishedLabel(course.progress)}
+                              </span>
+                            </>
+                          ) : (
+                            <Dash meaning="No progress yet" />
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          {course.rating.average === null ? (
+                            <Dash meaning="No ratings yet" />
+                          ) : (
+                            <>
+                              {course.rating.average.toFixed(1)}
+                              <span className="block whitespace-nowrap text-xs text-muted-foreground">
+                                {course.rating.count}{" "}
+                                {course.rating.count === 1
+                                  ? "rating"
+                                  : "ratings"}
+                              </span>
+                            </>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums">
                           {formatMoney(course.gross)}
                         </td>
                         <td className="px-4 py-3 text-right tabular-nums">
@@ -238,6 +366,7 @@ export function HydrateFallback() {
       <Skeleton className="mb-8 h-5 w-72" />
       <div className="space-y-6">
         <Skeleton className="h-40 w-full" />
+        <Skeleton className="h-32 w-full" />
         <Skeleton className="h-80 w-full" />
         <Skeleton className="h-48 w-full" />
       </div>
