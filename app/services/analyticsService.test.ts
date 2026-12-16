@@ -717,7 +717,7 @@ describe("analyticsService", () => {
 
   describe("lesson drop-off", () => {
     function dropOff() {
-      return getCourseAnalytics(base.course, "30d", NOW).dropOff;
+      return getCourseAnalytics(base.course, "30d", NOW).dropOff?.modules;
     }
 
     it("shows how many enrolled students reached each lesson", () => {
@@ -874,7 +874,7 @@ describe("analyticsService", () => {
       enroll(base.course.id, base.instructor.id);
 
       expect(getCourseAnalytics(empty, "30d", NOW).dropOff).toBeNull();
-      expect(dropOff()).toBeNull();
+      expect(getCourseAnalytics(base.course, "30d", NOW).dropOff).toBeNull();
     });
 
     it("covers all time, whatever the range", () => {
@@ -885,7 +885,10 @@ describe("analyticsService", () => {
       for (const range of ["30d", "90d", "all"] as const) {
         expect(
           getCourseAnalytics(base.course, range, NOW).dropOff
-        ).toMatchObject([{ lessons: [{ reached: 1 }, { reached: 0 }] }]);
+        ).toMatchObject({
+          enrolled: 1,
+          modules: [{ lessons: [{ reached: 1 }, { reached: 0 }] }],
+        });
       }
     });
   });

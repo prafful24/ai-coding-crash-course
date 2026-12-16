@@ -128,15 +128,15 @@ export default function CourseAnalytics({ loaderData }: Route.ComponentProps) {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {dropOff && progress ? (
+            {dropOff ? (
               <>
                 <p className="mb-6 rounded-md bg-muted px-4 py-3 text-sm">
                   These figures are all-time and include students who are still
                   active, so a fall does not always mean that students quit.
                 </p>
                 <LessonDropOffChart
-                  modules={dropOff}
-                  enrolled={progress.enrolled}
+                  modules={dropOff.modules}
+                  enrolled={dropOff.enrolled}
                 />
               </>
             ) : (

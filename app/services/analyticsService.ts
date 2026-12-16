@@ -75,6 +75,13 @@ export type ModuleDropOff = {
   lessons: LessonDropOff[];
 };
 
+export type CourseDropOff = {
+  /** Every percentage and the first fall are measured against this. */
+  enrolled: number;
+  /** In course order, without modules that have no lessons. */
+  modules: ModuleDropOff[];
+};
+
 const HIGHLIGHTED_FALLS = 3;
 
 type Course = typeof courses.$inferSelect;
@@ -226,6 +233,16 @@ function getSales(scope: SQL, rangeStart: Date | null): Sale[] {
     .all();
 }
 
+/** Everyone enrolled in one instructor's courses, except the instructor. */
+function getStudents(
+  courseIds: number[],
+  instructorId: number
+): EnrollmentProgress[] {
+  return getEnrollmentProgress(courseIds).filter(
+    (student) => student.userId !== instructorId
+  );
+}
+
 /** The numbers at the top of both analytics pages. */
 function getHeadlineNumbers(
   sales: Sale[],
@@ -292,9 +309,7 @@ export function getAnalyticsOverview(
 
   const courseIds = listedCourses.map((course) => course.courseId);
   const ratings = getCourseRatingSummaries(courseIds);
-  const students = getEnrollmentProgress(courseIds).filter(
-    (student) => student.userId !== instructorId
-  );
+  const students = getStudents(courseIds, instructorId);
 
   return {
     /** False only for someone with no courses at all, listed or not. */
@@ -324,7 +339,7 @@ export function getAnalyticsOverview(
 function getDropOff(
   courseId: number,
   students: EnrollmentProgress[]
-): ModuleDropOff[] | null {
+): CourseDropOff | null {
   const courseLessons = db
     .select({
       lessonId: lessons.id,
@@ -384,12 +399,12 @@ function getDropOff(
       .map(({ i }) => i)
   );
 
-  const dropOff: ModuleDropOff[] = [];
+  const moduleDropOffs: ModuleDropOff[] = [];
   courseLessons.forEach(({ lessonId, title, moduleId, moduleTitle }, i) => {
-    if (dropOff.at(-1)?.moduleId !== moduleId) {
-      dropOff.push({ moduleId, title: moduleTitle, lessons: [] });
+    if (moduleDropOffs.at(-1)?.moduleId !== moduleId) {
+      moduleDropOffs.push({ moduleId, title: moduleTitle, lessons: [] });
     }
-    dropOff.at(-1)!.lessons.push({
+    moduleDropOffs.at(-1)!.lessons.push({
       lessonId,
       title,
       reached: reached[i],
@@ -399,7 +414,7 @@ function getDropOff(
     });
   });
 
-  return dropOff;
+  return { enrolled: students.length, modules: moduleDropOffs };
 }
 
 /** Everything on one course's analytics page. */
@@ -409,9 +424,7 @@ export function getCourseAnalytics(
   now: Date
 ) {
   const rangeStart = getRangeStart(range, now);
-  const students = getEnrollmentProgress([course.id]).filter(
-    (student) => student.userId !== course.instructorId
-  );
+  const students = getStudents([course.id], course.instructorId);
   const questions = getUnansweredQuestions(course.instructorId).filter(
     (question) => question.courseSlug === course.slug
   );
